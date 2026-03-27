@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EchoAI Trading Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-primary: #0a0a0a;
+      --bg-card: #111111;
+      --bg-card2: #161616;
+      --gold: #d4af37;
+      --gold-light: #f0d060;
+      --green: #00e676;
+      --red: #ff1744;
+      --text-primary: #f0f0f0;
+      --text-muted: #666;
+      --text-dim: #999;
+      --border: #222;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+      min-height: 100vh;
+      padding-bottom: 32px;
+    }
+
+    /* HEADER */
+    .header {
+      background: linear-gradient(135deg, #0a0a0a 0%, #1a1200 100%);
+      border-bottom: 1px solid #2a2000;
+      padding: 16px 20px 14px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .header-logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .logo-icon {
+      width: 32px; height: 32px;
+      background: linear-gradient(135deg, var(--gold), var(--gold-light));
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px; font-weight: 900; color: #000;
+    }
+    .header h1 {
+      font-size: 17px; font-weight: 700; letter-spacing: 0.5px;
+      background: linear-gradient(135deg, var(--gold), var(--gold-light));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .header-right {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .live-badge {
+      display: flex; align-items: center; gap: 5px;
+      background: rgba(0,230,118,0.1); border: 1px solid rgba(0,230,118,0.3);
+      border-radius: 20px; padding: 4px 10px;
+      font-size: 11px; font-weight: 600; color: var(--green);
+      letter-spacing: 0.5px;
+    }
+    .live-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--green);
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.8); }
+    }
+    .refresh-time { font-size: 11px; color: var(--text-muted); }
+
+    /* LAYOUT */
+    .container { padding: 16px; max-width: 600px; margin: 0 auto; }
+
+    /* PORTFOLIO HEADER CARD */
+    .portfolio-hero {
+      background: linear-gradient(135deg, #111100 0%, #1a1500 50%, #0d0d00 100%);
+      border: 1px solid #2a2200;
+      border-radius: var(--radius);
+      padding: 22px 20px 18px;
+      margin-bottom: 14px;
+      position: relative;
+      overflow: hidden;
+    }
+    .portfolio-hero::before {
+      content: '';
+      position: absolute; top: 0; left: 0; right: 0; height: 1px;
+      background: linear-gradient(90deg, transparent, var(--gold), transparent);
+    }
+    .portfolio-hero-top {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      margin-bottom: 6px;
+    }
+    .portfolio-label { font-size: 12px; color: var(--text-muted); letter-spacing: 0.5px; text-transform: uppercase; }
+    .portfolio-value {
+      font-size: 36px; font-weight: 800; letter-spacing: -1px;
+      background: linear-gradient(135deg, var(--gold), var(--gold-light));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .portfolio-change {
+      display: flex; align-items: center; gap: 8px; margin-top: 4px;
+    }
+    .change-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 10px; border-radius: 20px; font-size: 13px; font-weight: 700;
+    }
+    .change-pill.positive { background: rgba(0,230,118,0.15); color: var(--green); border: 1px solid rgba(0,230,118,0.2); }
+    .change-pill.negative { background: rgba(255,23,68,0.15); color: var(--red); border: 1px solid rgba(255,23,68,0.2); }
+    .change-subtext { font-size: 12px; color: var(--text-dim); }
+    .portfolio-stats {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 0; margin-top: 18px; padding-top: 16px;
+      border-top: 1px solid #222;
+    }
+    .stat-item { text-align: center; }
+    .stat-item + .stat-item { border-left: 1px solid #222; }
+    .stat-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 4px; }
+    .stat-value { font-size: 16px; font-weight: 700; }
+    .stat-value.green { color: var(--green); }
+    .stat-value.red { color: var(--red); }
+    .stat-value.gold { color: var(--gold); }
+
+    /* CHART */
+    .chart-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 14px 12px;
+      margin-bottom: 14px;
+    }
+    .card-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 14px;
+    }
+    .card-title { font-size: 13px; font-weight: 700; color: var(--text-primary); letter-spacing: 0.3px; }
+    .card-subtitle { font-size: 11px; color: var(--text-muted); }
+    .range-tabs { display: flex; gap: 4px; }
+    .range-tab {
+      padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 600;
+      cursor: pointer; border: none; background: transparent; color: var(--text-muted);
+      transition: all 0.2s;
+    }
+    .range-tab.active {
+      background: rgba(212,175,55,0.15); color: var(--gold);
+    }
+    .chart-container { position: relative; height: 160px; }
+
+    /* AI SIGNAL BANNER */
+    .signal-banner {
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      display: flex; align-items: center; gap: 14px;
+      border: 1px solid;
+    }
+    .signal-banner.buy {
+      background: rgba(0,230,118,0.08);
+      border-color: rgba(0,230,118,0.25);
+    }
+    .signal-banner.sell {
+      background: rgba(255,23,68,0.08);
+      border-color: rgba(255,23,68,0.25);
+    }
+    .signal-banner.hold {
+      background: rgba(212,175,55,0.08);
+      border-color: rgba(212,175,55,0.25);
+    }
+    .signal-icon {
+      width: 44px; height: 44px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px; flex-shrink: 0;
+    }
+    .signal-banner.buy .signal-icon { background: rgba(0,230,118,0.15); }
+    .signal-banner.sell .signal-icon { background: rgba(255,23,68,0.15); }
+    .signal-banner.hold .signal-icon { background: rgba(212,175,55,0.15); }
+    .signal-info { flex: 1; }
+    .signal-action { font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 2px; }
+    .signal-banner.buy .signal-action { color: var(--green); }
+    .signal-banner.sell .signal-action { color: var(--red); }
+    .signal-banner.hold .signal-action { color: var(--gold); }
+    .signal-desc { font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; }
+    .confidence-bar-wrap { display: flex; align-items: center; gap: 8px; }
+    .confidence-bar {
+      flex: 1; height: 4px; background: #1e1e1e; border-radius: 2px; overflow: hidden;
+    }
+    .confidence-fill { height: 100%; border-radius: 2px; transition: width 1s ease; }
+    .signal-banner.buy .confidence-fill { background: var(--green); }
+    .signal-banner.sell .confidence-fill { background: var(--red); }
+    .signal-banner.hold .confidence-fill { background: var(--gold); }
+    .confidence-pct { font-size: 12px; font-weight: 700; }
+    .signal-banner.buy .confidence-pct { color: var(--green); }
+    .signal-banner.sell .confidence-pct { color: var(--red); }
+    .signal-banner.hold .confidence-pct { color: var(--gold); }
+
+    /* SECTION TITLE */
+    .section-title {
+      font-size: 12px; font-weight: 700; color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: 0.8px;
+      margin: 18px 0 10px;
+    }
+
+    /* WATCHLIST */
+    .watchlist-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    .watchlist-header {
+      display: grid;
+      grid-template-columns: 1fr 80px 80px 70px;
+      padding: 9px 16px;
+      font-size: 10px; font-weight: 700; color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: 0.5px;
+      border-bottom: 1px solid var(--border);
+    }
+    .watchlist-header span:not(:first-child) { text-align: right; }
+    .stock-row {
+      display: grid;
+      grid-template-columns: 1fr 80px 80px 70px;
+      padding: 13px 16px;
+      align-items: center;
+      border-bottom: 1px solid #0e0e0e;
+      transition: background 0.15s;
+    }
+    .stock-row:last-child { border-bottom: none; }
+    .stock-row:active { background: #1a1a1a; }
+    .stock-info {}
+    .stock-ticker { font-size: 15px; font-weight: 800; letter-spacing: 0.3px; }
+    .stock-name { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+    .stock-price { text-align: right; font-size: 15px; font-weight: 700; }
+    .stock-change { text-align: right; }
+    .pct-badge {
+      display: inline-block; padding: 3px 7px;
+      border-radius: 6px; font-size: 11px; font-weight: 700;
+    }
+    .pct-badge.up { background: rgba(0,230,118,0.12); color: var(--green); }
+    .pct-badge.down { background: rgba(255,23,68,0.12); color: var(--red); }
+    .signal-tag { text-align: right; }
+    .sig-pill {
+      display: inline-block; padding: 3px 8px;
+      border-radius: 6px; font-size: 10px; font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    .sig-pill.buy { background: rgba(0,230,118,0.15); color: var(--green); border: 1px solid rgba(0,230,118,0.2); }
+    .sig-pill.sell { background: rgba(255,23,68,0.15); color: var(--red); border: 1px solid rgba(255,23,68,0.2); }
+    .sig-pill.hold { background: rgba(212,175,55,0.12); color: var(--gold); border: 1px solid rgba(212,175,55,0.2); }
+
+    /* SENTIMENT */
+    .sentiment-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr);
+      gap: 10px; margin-bottom: 14px;
+    }
+    .sentiment-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+    }
+    .sent-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .sent-ticker { font-size: 14px; font-weight: 800; }
+    .sent-score {
+      font-size: 12px; font-weight: 700;
+      padding: 2px 8px; border-radius: 20px;
+    }
+    .sent-score.bullish { background: rgba(0,230,118,0.15); color: var(--green); }
+    .sent-score.bearish { background: rgba(255,23,68,0.15); color: var(--red); }
+    .sent-score.neutral { background: rgba(212,175,55,0.12); color: var(--gold); }
+    .sent-bar-wrap { margin-bottom: 6px; }
+    .sent-bar-label { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); margin-bottom: 3px; }
+    .sent-bar { height: 5px; background: #1e1e1e; border-radius: 3px; overflow: hidden; }
+    .sent-fill { height: 100%; border-radius: 3px; }
+    .sent-fill.bull { background: var(--green); }
+    .sent-fill.bear { background: var(--red); }
+    .sent-sources { font-size: 10px; color: var(--text-muted); margin-top: 8px; }
+
+    /* RECENT TRADES */
+    .trades-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    .trades-header {
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .trade-row {
+      display: flex; align-items: center;
+      padding: 12px 16px;
+      border-bottom: 1px solid #0e0e0e;
+      gap: 12px;
+    }
+    .trade-row:last-child { border-bottom: none; }
+    .trade-side {
+      width: 38px; height: 38px; border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 900; flex-shrink: 0;
+    }
+    .trade-side.buy { background: rgba(0,230,118,0.12); color: var(--green); }
+    .trade-side.sell { background: rgba(255,23,68,0.12); color: var(--red); }
+    .trade-info { flex: 1; }
+    .trade-title { font-size: 14px; font-weight: 700; }
+    .trade-detail { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+    .trade-right { text-align: right; }
+    .trade-pnl { font-size: 14px; font-weight: 700; }
+    .trade-pnl.green { color: var(--green); }
+    .trade-pnl.red { color: var(--red); }
+    .trade-time { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+
+    /* FOOTER */
+    .footer {
+      text-align: center; padding: 20px;
+      font-size: 11px; color: var(--text-muted);
+    }
+    .footer span { color: var(--gold); font-weight: 700; }
+
+    /* REFRESH SPINNER */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner {
+      display: inline-block;
+      width: 10px; height: 10px;
+      border: 1.5px solid rgba(212,175,55,0.3);
+      border-top-color: var(--gold);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      vertical-align: middle; margin-left: 4px;
+    }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="header">
+  <div class="header-logo">
+    <div class="logo-icon">E</div>
+    <h1>EchoAI Trading</h1>
+  </div>
+  <div class="header-right">
+    <div class="live-badge"><div class="live-dot"></div>LIVE</div>
+    <div class="refresh-time" id="lastUpdate">--:--</div>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- PORTFOLIO HERO -->
+  <div class="portfolio-hero">
+    <div class="portfolio-hero-top">
+      <div>
+        <div class="portfolio-label">Total Portfolio Value</div>
+        <div class="portfolio-value" id="portfolioValue">$124,832.50</div>
+        <div class="portfolio-change">
+          <div class="change-pill positive" id="dayChange">▲ +$3,241.18 (2.67%)</div>
+          <div class="change-subtext">Today</div>
+        </div>
+      </div>
+    </div>
+    <div class="portfolio-stats">
+      <div class="stat-item">
+        <div class="stat-label">Realized P&L</div>
+        <div class="stat-value green" id="realizedPnl">+$8,420</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-label">Unrealized</div>
+        <div class="stat-value gold" id="unrealizedPnl">+$12,180</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-label">Win Rate</div>
+        <div class="stat-value green" id="winRate">73%</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PORTFOLIO CHART -->
+  <div class="chart-card">
+    <div class="card-header">
+      <div>
+        <div class="card-title">Portfolio Performance</div>
+        <div class="card-subtitle" id="chartPeriodLabel">Last 7 days</div>
+      </div>
+      <div class="range-tabs">
+        <button class="range-tab" onclick="setRange('1D')">1D</button>
+        <button class="range-tab active" onclick="setRange('1W')">1W</button>
+        <button class="range-tab" onclick="setRange('1M')">1M</button>
+        <button class="range-tab" onclick="setRange('3M')">3M</button>
+      </div>
+    </div>
+    <div class="chart-container">
+      <canvas id="portfolioChart"></canvas>
+    </div>
+  </div>
+
+  <!-- AI SIGNAL BANNER -->
+  <div class="signal-banner buy" id="topSignal">
+    <div class="signal-icon">🤖</div>
+    <div class="signal-info">
+      <div class="signal-action">AI Signal</div>
+      <div class="signal-desc">NVDA — Strong Buy Signal Detected</div>
+      <div class="confidence-bar-wrap">
+        <div class="confidence-bar">
+          <div class="confidence-fill" id="signalFill" style="width:87%"></div>
+        </div>
+        <div class="confidence-pct" id="signalPct">87% confidence</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WATCHLIST -->
+  <div class="section-title">Watchlist</div>
+  <div class="watchlist-card">
+    <div class="watchlist-header">
+      <span>Symbol</span>
+      <span>Price</span>
+      <span>Change</span>
+      <span>Signal</span>
+    </div>
+    <div id="watchlistBody"></div>
+  </div>
+
+  <!-- SENTIMENT -->
+  <div class="section-title">AI Sentiment Analysis</div>
+  <div class="sentiment-grid" id="sentimentGrid"></div>
+
+  <!-- RECENT TRADES -->
+  <div class="section-title">Recent Trades</div>
+  <div class="trades-card">
+    <div class="trades-header">
+      <div class="card-title">Trade Log</div>
+      <div class="card-subtitle" id="tradeCount">8 trades today</div>
+    </div>
+    <div id="tradesBody"></div>
+  </div>
+
+  <div class="footer">
+    Powered by <span>EchoAI</span> · Auto-refreshes every 30s · Paper trading mode
+  </div>
+</div>
+
+<script>
+// ─── DATA ─────────────────────────────────────────────────────────────────────
+
+const STOCKS = [
+  { ticker: 'NVDA', name: 'NVIDIA Corp',    basePrice: 875.42,  signal: 'buy',  conf: 87 },
+  { ticker: 'AAPL', name: 'Apple Inc',      basePrice: 193.15,  signal: 'hold', conf: 61 },
+  { ticker: 'MSFT', name: 'Microsoft Corp', basePrice: 415.80,  signal: 'buy',  conf: 74 },
+  { ticker: 'TSLA', name: 'Tesla Inc',      basePrice: 248.50,  signal: 'sell', conf: 69 },
+  { ticker: 'AMZN', name: 'Amazon.com',     basePrice: 188.72,  signal: 'buy',  conf: 78 },
+  { ticker: 'META', name: 'Meta Platforms', basePrice: 512.30,  signal: 'hold', conf: 55 },
+  { ticker: 'GOOGL', name: 'Alphabet Inc',  basePrice: 162.44,  signal: 'buy',  conf: 71 },
+];
+
+const SENTIMENT_STOCKS = ['NVDA', 'AAPL', 'TSLA', 'MSFT'];
+
+const SENTIMENT_DATA = {
+  NVDA:  { score: 'bullish', bull: 82, bear: 18, sources: '342 news · 1.2k tweets · 28 filings' },
+  AAPL:  { score: 'neutral', bull: 54, bear: 46, sources: '218 news · 890 tweets · 12 filings' },
+  TSLA:  { score: 'bearish', bull: 31, bear: 69, sources: '410 news · 2.4k tweets · 19 filings' },
+  MSFT:  { score: 'bullish', bull: 76, bear: 24, sources: '187 news · 640 tweets · 34 filings' },
+};
+
+const TRADES = [
+  { side:'buy',  ticker:'NVDA', shares:10, price:861.20, pnl:'+$142.20', pnlClass:'green', time:'10:32 AM' },
+  { side:'sell', ticker:'TSLA', shares:15, price:251.80, pnl:'+$49.50',  pnlClass:'green', time:'10:18 AM' },
+  { side:'buy',  ticker:'MSFT', shares:5,  price:413.40, pnl:'+$12.00',  pnlClass:'green', time:'09:55 AM' },
+  { side:'sell', ticker:'AAPL', shares:20, price:190.80, pnl:'-$47.00',  pnlClass:'red',   time:'09:41 AM' },
+  { side:'buy',  ticker:'AMZN', shares:8,  price:186.30, pnl:'+$19.20',  pnlClass:'green', time:'09:30 AM' },
+  { side:'buy',  ticker:'GOOGL', shares:12, price:160.10, pnl:'+$27.60', pnlClass:'green', time:'09:30 AM' },
+];
+
+// ─── CHART DATA ────────────────────────────────────────────────────────────────
+
+const CHART_DATA = {
+  '1D': {
+    labels: ['9:30','10:00','10:30','11:00','11:30','12:00','12:30','13:00','13:30','14:00','14:30','15:00','15:30','16:00'],
+    values: [121590, 121840, 122100, 121760, 122380, 122750, 122400, 122890, 123200, 123580, 123100, 123900, 124400, 124832],
+    label: 'Today'
+  },
+  '1W': {
+    labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
+    values: [119200, 120100, 121840, 120900, 122400, 123600, 124832],
+    label: 'Last 7 days'
+  },
+  '1M': {
+    labels: Array.from({length:30}, (_,i) => `${i+1}`),
+    values: [108000,109200,110500,109800,111200,112400,113100,112600,114000,115200,114800,116300,117100,116500,118200,119400,118900,120100,121200,120700,121900,122800,122300,123500,124100,123700,124400,124100,124600,124832],
+    label: 'Last 30 days'
+  },
+  '3M': {
+    labels: ['Jan','Feb','Mar'],
+    values: [101000, 112400, 124832],
+    label: 'Last 3 months'
+  }
+};
+
+// ─── CHART SETUP ──────────────────────────────────────────────────────────────
+
+let chart;
+let activeRange = '1W';
+
+function buildChart(range) {
+  const { labels, values } = CHART_DATA[range];
+  const ctx = document.getElementById('portfolioChart').getContext('2d');
+
+  const gradient = ctx.createLinearGradient(0, 0, 0, 160);
+  gradient.addColorStop(0, 'rgba(212,175,55,0.25)');
+  gradient.addColorStop(1, 'rgba(212,175,55,0)');
+
+  if (chart) { chart.destroy(); }
+
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        data: values,
+        borderColor: '#d4af37',
+        borderWidth: 2,
+        backgroundColor: gradient,
+        tension: 0.35,
+        pointRadius: 0,
+        pointHoverRadius: 5,
+        pointHoverBackgroundColor: '#d4af37',
+        fill: true,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: {
+        mode: 'index', intersect: false,
+        backgroundColor: '#1a1a1a', borderColor: '#333', borderWidth: 1,
+        titleColor: '#999', bodyColor: '#f0f0f0', titleFont: { size: 11 }, bodyFont: { size: 13, weight: '700' },
+        callbacks: { label: ctx => ' $' + ctx.parsed.y.toLocaleString() }
+      }},
+      scales: {
+        x: { grid: { color: '#111' }, ticks: { color: '#555', font: { size: 10 }, maxTicksLimit: 7 }, border: { display: false } },
+        y: { grid: { color: '#111' }, ticks: { color: '#555', font: { size: 10 }, callback: v => '$' + (v/1000).toFixed(0) + 'k' }, border: { display: false } }
+      },
+      interaction: { mode: 'nearest', axis: 'x', intersect: false }
+    }
+  });
+}
+
+function setRange(range) {
+  activeRange = range;
+  document.querySelectorAll('.range-tab').forEach(t => {
+    t.classList.toggle('active', t.textContent === range);
+  });
+  document.getElementById('chartPeriodLabel').textContent = CHART_DATA[range].label;
+  buildChart(range);
+}
+
+// ─── RENDER FUNCTIONS ─────────────────────────────────────────────────────────
+
+function jitter(base, pct = 0.003) {
+  return base * (1 + (Math.random() - 0.5) * pct * 2);
+}
+
+function renderWatchlist() {
+  const body = document.getElementById('watchlistBody');
+  body.innerHTML = STOCKS.map(s => {
+    const price = jitter(s.basePrice);
+    const chgPct = (Math.random() * 4 - 1.5) * (s.signal === 'sell' ? -1 : 1);
+    const chgVal = price * chgPct / 100;
+    const up = chgPct >= 0;
+    return `<div class="stock-row">
+      <div class="stock-info">
+        <div class="stock-ticker">${s.ticker}</div>
+        <div class="stock-name">${s.name}</div>
+      </div>
+      <div class="stock-price">$${price.toFixed(2)}</div>
+      <div class="stock-change">
+        <span class="pct-badge ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${Math.abs(chgPct).toFixed(2)}%</span>
+      </div>
+      <div class="signal-tag">
+        <span class="sig-pill ${s.signal}">${s.signal.toUpperCase()}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderSentiment() {
+  const grid = document.getElementById('sentimentGrid');
+  grid.innerHTML = SENTIMENT_STOCKS.map(ticker => {
+    const d = SENTIMENT_DATA[ticker];
+    return `<div class="sentiment-card">
+      <div class="sent-header">
+        <div class="sent-ticker">${ticker}</div>
+        <div class="sent-score ${d.score}">${d.score.charAt(0).toUpperCase() + d.score.slice(1)}</div>
+      </div>
+      <div class="sent-bar-wrap">
+        <div class="sent-bar-label"><span>Bullish</span><span>${d.bull}%</span></div>
+        <div class="sent-bar"><div class="sent-fill bull" style="width:${d.bull}%"></div></div>
+      </div>
+      <div class="sent-bar-wrap">
+        <div class="sent-bar-label"><span>Bearish</span><span>${d.bear}%</span></div>
+        <div class="sent-bar"><div class="sent-fill bear" style="width:${d.bear}%"></div></div>
+      </div>
+      <div class="sent-sources">${d.sources}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderTrades() {
+  const body = document.getElementById('tradesBody');
+  body.innerHTML = TRADES.map(t => `
+    <div class="trade-row">
+      <div class="trade-side ${t.side}">${t.side === 'buy' ? 'BUY' : 'SELL'}</div>
+      <div class="trade-info">
+        <div class="trade-title">${t.ticker} · ${t.shares} shares</div>
+        <div class="trade-detail">@ $${t.price.toFixed(2)} · AI signal</div>
+      </div>
+      <div class="trade-right">
+        <div class="trade-pnl ${t.pnlClass}">${t.pnl}</div>
+        <div class="trade-time">${t.time}</div>
+      </div>
+    </div>`).join('');
+}
+
+function updateTimestamp() {
+  const now = new Date();
+  document.getElementById('lastUpdate').textContent =
+    now.toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+}
+
+function nudgePortfolio() {
+  const base = 124832.50;
+  const nudge = (Math.random() - 0.45) * 120;
+  const val = base + nudge;
+  document.getElementById('portfolioValue').textContent = '$' + val.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+
+function init() {
+  buildChart('1W');
+  renderWatchlist();
+  renderSentiment();
+  renderTrades();
+  updateTimestamp();
+}
+
+// Auto-refresh every 30s
+setInterval(() => {
+  renderWatchlist();
+  nudgePortfolio();
+  updateTimestamp();
+}, 30000);
+
+init();
+</script>
+</body>
+</html>
