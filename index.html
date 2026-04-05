@@ -453,75 +453,213 @@
 </div>
 
 <script>
-// ─── DATA ─────────────────────────────────────────────────────────────────────
+// ─── ALPACA CONFIG ────────────────────────────────────────────────────────────
+const ALPACA_KEY    = 'PKTZQ5VIM5LD3J5GJRPOD3BXH4';
+const ALPACA_SECRET = '4zK1oosso2hW6rGUxuiK7h1xMPUFSTQFAawjDUx42QA7';
+const ALPACA_BASE   = 'https://paper-api.alpaca.markets/v2';
+const ALPACA_DATA   = 'https://data.alpaca.markets/v2';
 
-const STOCKS = [
-  { ticker: 'NVDA', name: 'NVIDIA Corp',    basePrice: 875.42,  signal: 'buy',  conf: 87 },
-  { ticker: 'AAPL', name: 'Apple Inc',      basePrice: 193.15,  signal: 'hold', conf: 61 },
-  { ticker: 'MSFT', name: 'Microsoft Corp', basePrice: 415.80,  signal: 'buy',  conf: 74 },
-  { ticker: 'TSLA', name: 'Tesla Inc',      basePrice: 248.50,  signal: 'sell', conf: 69 },
-  { ticker: 'AMZN', name: 'Amazon.com',     basePrice: 188.72,  signal: 'buy',  conf: 78 },
-  { ticker: 'META', name: 'Meta Platforms', basePrice: 512.30,  signal: 'hold', conf: 55 },
-  { ticker: 'GOOGL', name: 'Alphabet Inc',  basePrice: 162.44,  signal: 'buy',  conf: 71 },
-];
-
-const SENTIMENT_STOCKS = ['NVDA', 'AAPL', 'TSLA', 'MSFT'];
-
-const SENTIMENT_DATA = {
-  NVDA:  { score: 'bullish', bull: 82, bear: 18, sources: '342 news · 1.2k tweets · 28 filings' },
-  AAPL:  { score: 'neutral', bull: 54, bear: 46, sources: '218 news · 890 tweets · 12 filings' },
-  TSLA:  { score: 'bearish', bull: 31, bear: 69, sources: '410 news · 2.4k tweets · 19 filings' },
-  MSFT:  { score: 'bullish', bull: 76, bear: 24, sources: '187 news · 640 tweets · 34 filings' },
+const ALPACA_HEADERS = {
+  'APCA-API-KEY-ID': ALPACA_KEY,
+  'APCA-API-SECRET-KEY': ALPACA_SECRET
 };
 
-const TRADES = [
-  { side:'buy',  ticker:'NVDA', shares:10, price:861.20, pnl:'+$142.20', pnlClass:'green', time:'10:32 AM' },
-  { side:'sell', ticker:'TSLA', shares:15, price:251.80, pnl:'+$49.50',  pnlClass:'green', time:'10:18 AM' },
-  { side:'buy',  ticker:'MSFT', shares:5,  price:413.40, pnl:'+$12.00',  pnlClass:'green', time:'09:55 AM' },
-  { side:'sell', ticker:'AAPL', shares:20, price:190.80, pnl:'-$47.00',  pnlClass:'red',   time:'09:41 AM' },
-  { side:'buy',  ticker:'AMZN', shares:8,  price:186.30, pnl:'+$19.20',  pnlClass:'green', time:'09:30 AM' },
-  { side:'buy',  ticker:'GOOGL', shares:12, price:160.10, pnl:'+$27.60', pnlClass:'green', time:'09:30 AM' },
-];
+// ─── LIVE DATA STATE ──────────────────────────────────────────────────────────
+let liveAccount   = null;
+let livePositions = [];
+let liveOrders    = [];
+let liveHistory   = null;
 
-// ─── CHART DATA ────────────────────────────────────────────────────────────────
+// ─── HELPERS ──────────────────────────────────────────────────────────────────
+function usd(n) {
+  const v = parseFloat(n);
+  return '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function pctFmt(n) {
+  return (parseFloat(n) >= 0 ? '+' : '') + parseFloat(n).toFixed(2) + '%';
+}
+function signedUsd(n) {
+  const v = parseFloat(n);
+  return (v >= 0 ? '+$' : '-$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
 
-const CHART_DATA = {
-  '1D': {
-    labels: ['9:30','10:00','10:30','11:00','11:30','12:00','12:30','13:00','13:30','14:00','14:30','15:00','15:30','16:00'],
-    values: [121590, 121840, 122100, 121760, 122380, 122750, 122400, 122890, 123200, 123580, 123100, 123900, 124400, 124832],
-    label: 'Today'
-  },
-  '1W': {
-    labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
-    values: [119200, 120100, 121840, 120900, 122400, 123600, 124832],
-    label: 'Last 7 days'
-  },
-  '1M': {
-    labels: Array.from({length:30}, (_,i) => `${i+1}`),
-    values: [108000,109200,110500,109800,111200,112400,113100,112600,114000,115200,114800,116300,117100,116500,118200,119400,118900,120100,121200,120700,121900,122800,122300,123500,124100,123700,124400,124100,124600,124832],
-    label: 'Last 30 days'
-  },
-  '3M': {
-    labels: ['Jan','Feb','Mar'],
-    values: [101000, 112400, 124832],
-    label: 'Last 3 months'
+// ─── FETCH ────────────────────────────────────────────────────────────────────
+async function alpacaGet(url) {
+  const res = await fetch(url, { headers: ALPACA_HEADERS });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return res.json();
+}
+
+async function loadData() {
+  try {
+    [liveAccount, livePositions, liveOrders] = await Promise.all([
+      alpacaGet(`${ALPACA_BASE}/account`),
+      alpacaGet(`${ALPACA_BASE}/positions`),
+      alpacaGet(`${ALPACA_BASE}/orders?status=all&limit=20`)
+    ]);
+
+    // Portfolio history for chart
+    try {
+      liveHistory = await alpacaGet(
+        `${ALPACA_BASE}/account/portfolio/history?period=1W&timeframe=1D`
+      );
+    } catch (e) { /* history optional */ }
+
+    renderAll();
+    document.querySelector('.live-badge').style.opacity = '1';
+  } catch (err) {
+    console.error('Alpaca fetch error:', err);
+    document.querySelector('.live-badge').innerHTML =
+      '<div class="live-dot" style="background:var(--red)"></div>ERROR';
   }
-};
+}
 
-// ─── CHART SETUP ──────────────────────────────────────────────────────────────
+// ─── RENDER ───────────────────────────────────────────────────────────────────
+function renderAll() {
+  if (liveAccount) renderAccount(liveAccount);
+  renderPositions(livePositions);
+  renderOrders(liveOrders);
+  renderChart();
+  updateTimestamp();
+}
 
+function renderAccount(a) {
+  const equity    = parseFloat(a.equity);
+  const lastEq    = parseFloat(a.last_equity);
+  const dayPnl    = equity - lastEq;
+  const dayPct    = lastEq > 0 ? (dayPnl / lastEq) * 100 : 0;
+  const unreal    = livePositions.reduce((s, p) => s + parseFloat(p.unrealized_pl || 0), 0);
+  const wins      = liveOrders.filter(o => o.status === 'filled' && o.side === 'sell').length;
+  const fills     = liveOrders.filter(o => o.status === 'filled').length;
+  const winRate   = fills > 0 ? Math.round((wins / fills) * 100) : 0;
+
+  document.getElementById('portfolioValue').textContent =
+    '$' + equity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const pill = document.getElementById('dayChange');
+  pill.textContent = `${dayPnl >= 0 ? '▲' : '▼'} ${signedUsd(dayPnl)} (${Math.abs(dayPct).toFixed(2)}%)`;
+  pill.className = 'change-pill ' + (dayPnl >= 0 ? 'positive' : 'negative');
+
+  document.getElementById('realizedPnl').textContent  = signedUsd(a.last_equity_realized_pnl || 0);
+  document.getElementById('realizedPnl').className    = 'stat-value ' + (parseFloat(a.last_equity_realized_pnl || 0) >= 0 ? 'green' : 'red');
+  document.getElementById('unrealizedPnl').textContent = signedUsd(unreal);
+  document.getElementById('unrealizedPnl').className   = 'stat-value ' + (unreal >= 0 ? 'gold' : 'red');
+  document.getElementById('winRate').textContent       = winRate + '%';
+
+  // Hide AI signal banner — replace with real account info
+  const banner = document.getElementById('topSignal');
+  banner.className = 'signal-banner ' + (dayPnl >= 0 ? 'buy' : 'sell');
+  banner.querySelector('.signal-action').textContent = dayPnl >= 0 ? 'Day P&L' : 'Day P&L';
+  banner.querySelector('.signal-desc').textContent =
+    `${signedUsd(dayPnl)} · Cash ${usd(a.cash)} · Buying Power ${usd(a.buying_power)}`;
+  banner.querySelector('.confidence-fill').style.width = Math.min(Math.abs(dayPct) * 10, 100) + '%';
+  banner.querySelector('.confidence-pct').textContent  = pctFmt(dayPct) + ' today';
+}
+
+function renderPositions(positions) {
+  const header = document.querySelector('.watchlist-header');
+  header.innerHTML = `<span>Position</span><span>Mkt Value</span><span>P&L</span><span>P&L %</span>`;
+
+  const body = document.getElementById('watchlistBody');
+  if (!positions.length) {
+    body.innerHTML = '<div style="padding:24px;text-align:center;color:#555;font-size:13px">No open positions</div>';
+    return;
+  }
+
+  const sorted = [...positions].sort((a, b) => parseFloat(b.unrealized_pl) - parseFloat(a.unrealized_pl));
+  body.innerHTML = sorted.map(p => {
+    const pnl    = parseFloat(p.unrealized_pl);
+    const pnlPct = parseFloat(p.unrealized_plpc) * 100;
+    const mv     = parseFloat(p.market_value);
+    const up     = pnl >= 0;
+    return `<div class="stock-row">
+      <div class="stock-info">
+        <div class="stock-ticker">${p.symbol}</div>
+        <div class="stock-name">${p.qty} sh @ $${parseFloat(p.avg_entry_price).toFixed(2)}</div>
+      </div>
+      <div class="stock-price">$${mv.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}</div>
+      <div class="stock-change">
+        <span class="pct-badge ${up ? 'up' : 'down'}">${signedUsd(pnl)}</span>
+      </div>
+      <div class="signal-tag">
+        <span class="sig-pill ${up ? 'buy' : 'sell'}">${pctFmt(pnlPct)}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderOrders(orders) {
+  const filled = orders.filter(o => o.status === 'filled').slice(0, 10);
+  document.getElementById('tradeCount').textContent = `${filled.length} filled orders`;
+
+  const body = document.getElementById('tradesBody');
+  if (!filled.length) {
+    body.innerHTML = '<div style="padding:24px;text-align:center;color:#555;font-size:13px">No filled orders yet</div>';
+    return;
+  }
+
+  body.innerHTML = filled.map(o => {
+    const side  = o.side;
+    const qty   = parseFloat(o.filled_qty || o.qty);
+    const price = parseFloat(o.filled_avg_price || 0);
+    const total = qty * price;
+    const t     = new Date(o.filled_at || o.updated_at);
+    const timeStr = t.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    return `
+    <div class="trade-row">
+      <div class="trade-side ${side}">${side === 'buy' ? 'BUY' : 'SELL'}</div>
+      <div class="trade-info">
+        <div class="trade-title">${o.symbol} · ${qty} shares</div>
+        <div class="trade-detail">@ $${price.toFixed(2)} · ${o.order_type}</div>
+      </div>
+      <div class="trade-right">
+        <div class="trade-pnl">${usd(total)}</div>
+        <div class="trade-time">${timeStr}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ─── CHART ────────────────────────────────────────────────────────────────────
 let chart;
 let activeRange = '1W';
 
-function buildChart(range) {
-  const { labels, values } = CHART_DATA[range];
-  const ctx = document.getElementById('portfolioChart').getContext('2d');
+const RANGE_PARAMS = {
+  '1D': { period: '1D',  timeframe: '5Min',  label: 'Today' },
+  '1W': { period: '1W',  timeframe: '1D',    label: 'Last 7 days' },
+  '1M': { period: '1M',  timeframe: '1D',    label: 'Last 30 days' },
+  '3M': { period: '3M',  timeframe: '1W',    label: 'Last 3 months' },
+};
 
+async function loadChartData(range) {
+  const { period, timeframe, label } = RANGE_PARAMS[range];
+  document.getElementById('chartPeriodLabel').textContent = label;
+  try {
+    const data = await alpacaGet(
+      `${ALPACA_BASE}/account/portfolio/history?period=${period}&timeframe=${timeframe}&extended_hours=false`
+    );
+    buildChart(data.timestamp, data.equity);
+  } catch (e) {
+    // fallback: draw flat line at current equity
+    if (liveAccount) {
+      buildChart([Date.now()/1000], [parseFloat(liveAccount.equity)]);
+    }
+  }
+}
+
+function buildChart(timestamps, equities) {
+  const labels = (timestamps || []).map(ts => {
+    const d = new Date(ts * 1000);
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  });
+  const values = equities || [];
+
+  const ctx = document.getElementById('portfolioChart').getContext('2d');
   const gradient = ctx.createLinearGradient(0, 0, 0, 160);
   gradient.addColorStop(0, 'rgba(212,175,55,0.25)');
   gradient.addColorStop(1, 'rgba(212,175,55,0)');
 
-  if (chart) { chart.destroy(); }
+  if (chart) chart.destroy();
 
   chart = new Chart(ctx, {
     type: 'line',
@@ -545,7 +683,7 @@ function buildChart(range) {
         mode: 'index', intersect: false,
         backgroundColor: '#1a1a1a', borderColor: '#333', borderWidth: 1,
         titleColor: '#999', bodyColor: '#f0f0f0', titleFont: { size: 11 }, bodyFont: { size: 13, weight: '700' },
-        callbacks: { label: ctx => ' $' + ctx.parsed.y.toLocaleString() }
+        callbacks: { label: ctx => ' $' + ctx.parsed.y.toLocaleString('en-US',{minimumFractionDigits:2}) }
       }},
       scales: {
         x: { grid: { color: '#111' }, ticks: { color: '#555', font: { size: 10 }, maxTicksLimit: 7 }, border: { display: false } },
@@ -556,111 +694,53 @@ function buildChart(range) {
   });
 }
 
+function renderChart() { loadChartData(activeRange); }
+
 function setRange(range) {
   activeRange = range;
   document.querySelectorAll('.range-tab').forEach(t => {
     t.classList.toggle('active', t.textContent === range);
   });
-  document.getElementById('chartPeriodLabel').textContent = CHART_DATA[range].label;
-  buildChart(range);
+  loadChartData(range);
 }
 
-// ─── RENDER FUNCTIONS ─────────────────────────────────────────────────────────
-
-function jitter(base, pct = 0.003) {
-  return base * (1 + (Math.random() - 0.5) * pct * 2);
-}
-
-function renderWatchlist() {
-  const body = document.getElementById('watchlistBody');
-  body.innerHTML = STOCKS.map(s => {
-    const price = jitter(s.basePrice);
-    const chgPct = (Math.random() * 4 - 1.5) * (s.signal === 'sell' ? -1 : 1);
-    const chgVal = price * chgPct / 100;
-    const up = chgPct >= 0;
-    return `<div class="stock-row">
-      <div class="stock-info">
-        <div class="stock-ticker">${s.ticker}</div>
-        <div class="stock-name">${s.name}</div>
-      </div>
-      <div class="stock-price">$${price.toFixed(2)}</div>
-      <div class="stock-change">
-        <span class="pct-badge ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${Math.abs(chgPct).toFixed(2)}%</span>
-      </div>
-      <div class="signal-tag">
-        <span class="sig-pill ${s.signal}">${s.signal.toUpperCase()}</span>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-function renderSentiment() {
+// ─── SENTIMENT: hide / repurpose for account stats ───────────────────────────
+function renderSentimentPlaceholder() {
+  if (!liveAccount) return;
+  const a = liveAccount;
   const grid = document.getElementById('sentimentGrid');
-  grid.innerHTML = SENTIMENT_STOCKS.map(ticker => {
-    const d = SENTIMENT_DATA[ticker];
-    return `<div class="sentiment-card">
+  const items = [
+    { label: 'Cash',         value: usd(a.cash),          score: 'neutral' },
+    { label: 'Buying Power', value: usd(a.buying_power),  score: 'bullish' },
+    { label: 'Equity',       value: usd(a.equity),        score: 'bullish' },
+    { label: 'Positions',    value: livePositions.length + ' open', score: livePositions.length > 0 ? 'bullish' : 'neutral' },
+  ];
+  grid.innerHTML = items.map(item => `
+    <div class="sentiment-card">
       <div class="sent-header">
-        <div class="sent-ticker">${ticker}</div>
-        <div class="sent-score ${d.score}">${d.score.charAt(0).toUpperCase() + d.score.slice(1)}</div>
+        <div class="sent-ticker" style="font-size:11px;color:var(--text-muted)">${item.label}</div>
+        <div class="sent-score ${item.score}">${item.score}</div>
       </div>
-      <div class="sent-bar-wrap">
-        <div class="sent-bar-label"><span>Bullish</span><span>${d.bull}%</span></div>
-        <div class="sent-bar"><div class="sent-fill bull" style="width:${d.bull}%"></div></div>
-      </div>
-      <div class="sent-bar-wrap">
-        <div class="sent-bar-label"><span>Bearish</span><span>${d.bear}%</span></div>
-        <div class="sent-bar"><div class="sent-fill bear" style="width:${d.bear}%"></div></div>
-      </div>
-      <div class="sent-sources">${d.sources}</div>
-    </div>`;
-  }).join('');
-}
-
-function renderTrades() {
-  const body = document.getElementById('tradesBody');
-  body.innerHTML = TRADES.map(t => `
-    <div class="trade-row">
-      <div class="trade-side ${t.side}">${t.side === 'buy' ? 'BUY' : 'SELL'}</div>
-      <div class="trade-info">
-        <div class="trade-title">${t.ticker} · ${t.shares} shares</div>
-        <div class="trade-detail">@ $${t.price.toFixed(2)} · AI signal</div>
-      </div>
-      <div class="trade-right">
-        <div class="trade-pnl ${t.pnlClass}">${t.pnl}</div>
-        <div class="trade-time">${t.time}</div>
-      </div>
+      <div style="font-size:20px;font-weight:800;color:var(--gold);margin-top:6px">${item.value}</div>
     </div>`).join('');
 }
 
+// ─── SECTION TITLES ───────────────────────────────────────────────────────────
+document.querySelectorAll('.section-title')[0].textContent = 'Open Positions';
+document.querySelectorAll('.section-title')[1].textContent = 'Account Overview';
+document.querySelectorAll('.section-title')[2].textContent = 'Recent Orders';
+
+// ─── TIMESTAMP ────────────────────────────────────────────────────────────────
 function updateTimestamp() {
   const now = new Date();
   document.getElementById('lastUpdate').textContent =
-    now.toLocaleTimeString('en-US', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+    now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  renderSentimentPlaceholder();
 }
 
-function nudgePortfolio() {
-  const base = 124832.50;
-  const nudge = (Math.random() - 0.45) * 120;
-  const val = base + nudge;
-  document.getElementById('portfolioValue').textContent = '$' + val.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
-}
-
-function init() {
-  buildChart('1W');
-  renderWatchlist();
-  renderSentiment();
-  renderTrades();
-  updateTimestamp();
-}
-
-// Auto-refresh every 30s
-setInterval(() => {
-  renderWatchlist();
-  nudgePortfolio();
-  updateTimestamp();
-}, 30000);
-
-init();
+// ─── INIT + AUTO-REFRESH ──────────────────────────────────────────────────────
+loadData();
+setInterval(loadData, 30000);
 </script>
 </body>
 </html>
